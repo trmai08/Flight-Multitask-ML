@@ -4,7 +4,9 @@ import hashlib
 import json
 import numpy as np
 import pandas as pd
+from sklearn.compose import ColumnTransformer
 from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data" / "Clean_Dataset.csv"
@@ -22,6 +24,60 @@ def configure_console():
     import sys
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+
+
+class FareThresholds:
+    """Phân vị giá tính riêng trên tập huấn luyện; dự phòng theo hạng."""
+    def __init__(self, min_samples=30):
+        self.min_samples = min_samples
+
+    def fit(self, frame):
+        if frame.empty or frame[GROUP].isna().any().any() or not np.isfinite(frame.price).all() or (frame.price <= 0).any():
+            raise ValueError("Giá huấn luyện phải dương")
+        self.global_ = frame.price.quantile([1/3, 2/3]).tolist()
+        self.groups_ = {}
+        self.classes_ = {}
+        for key, group in frame.groupby(GROUP, observed=True):
+            if len(group) >= self.min_samples:
+                self.groups_[tuple(key)] = group.price.quantile([1/3, 2/3]).tolist()
+        for key, group in frame.groupby("class", observed=True):
+            if len(group) >= self.min_samples:
+                self.classes_[key] = group.price.quantile([1/3, 2/3]).tolist()
+        return self
+
+    def thresholds(self, frame):
+        values, sources = [], []
+        for source, destination, cabin in frame[GROUP].itertuples(index=False, name=None):
+            key = (source, destination, cabin)
+            if key in self.groups_:
+                values.append(self.groups_[key]); sources.append("route_class")
+            elif cabin in self.classes_:
+                values.append(self.classes_[cabin]); sources.append("class")
+            else:
+                values.append(self.global_); sources.append("global")
+        return np.asarray(values), np.asarray(sources)
+
+    def transform(self, frame, prices=None):
+        prices = np.asarray(frame.price if prices is None else prices, dtype=float)
+        if frame[GROUP].isna().any().any() or len(prices) != len(frame) or not np.isfinite(prices).all():
+            raise ValueError("Giá không hợp lệ")
+        bounds, sources = self.thresholds(frame)
+        return np.where(prices < bounds[:, 0], "Cheap",
+                        np.where(prices > bounds[:, 1], "Expensive", "Medium")), sources
+
+    def to_dict(self):
+        return {"global": self.global_, "classes": self.classes_,
+                "groups": [{"source_city": k[0], "destination_city": k[1], "class": k[2],
+                            "low": v[0], "high": v[1]} for k, v in self.groups_.items()],
+                "min_samples": self.min_samples}
+
+
+def make_preprocessor(scale=True):
+    """Bộ biến đổi được fit lại bên trong từng Pipeline và từng fold."""
+    return ColumnTransformer([
+        ("categorical", OneHotEncoder(handle_unknown="ignore"), FEATURES[:-1]),
+        ("numeric", StandardScaler() if scale else "passthrough", ["days_left"]),
+    ])
 
 
 def load_data():
