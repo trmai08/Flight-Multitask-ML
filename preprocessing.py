@@ -5,8 +5,9 @@ import json
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import train_test_split, StratifiedKFold
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score, accuracy_score, balanced_accuracy_score, precision_recall_fscore_support
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data" / "Clean_Dataset.csv"
@@ -144,3 +145,83 @@ def prepare_data():
         raise ValueError("Split không tương thích dataset")
     return {name: merged[merged.split == name].reset_index(drop=True)
             for name in ("train", "validation", "test", "confirmation")}
+
+
+def metrics(y, pred, task):
+    if task == "category":
+        p, r, f, _ = precision_recall_fscore_support(y, pred, average="macro", zero_division=0)
+        return {"accuracy": accuracy_score(y, pred), "balanced_accuracy": balanced_accuracy_score(y, pred),
+                "precision_macro": p, "recall_macro": r, "f1_macro": f,
+                "f1_weighted": precision_recall_fscore_support(y, pred, average="weighted", zero_division=0)[2]}
+    mse = mean_squared_error(y, pred)
+    return {"mae": mean_absolute_error(y, pred), "mse": mse, "rmse": np.sqrt(mse), "r2": r2_score(y, pred)}
+
+
+def cv_folds(train, max_rows=10000):
+    """Cùng 5 fold phân tầng tuyến/hạng trên mẫu con Train cố định."""
+    strata = train.source_city + "|" + train.destination_city + "|" + train["class"]
+    selected, _ = train_test_split(train, train_size=min(max_rows, len(train)-1),
+                                    stratify=strata, random_state=SEED)
+    selected = selected.reset_index(drop=True)
+    labels = selected.source_city + "|" + selected.destination_city + "|" + selected["class"]
+    return selected, list(StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED).split(selected, labels))
+
+
+def cross_validate_pipeline(pipeline, task, selected, folds, fit_model=None):
+    from sklearn.base import clone
+    scores = []
+    for a, b in folds:
+        tr, va = selected.iloc[a], selected.iloc[b]
+        if task == "category":
+            thresholds = FareThresholds().fit(tr)
+            ytr = thresholds.transform(tr)[0]
+            yva = thresholds.transform(va)[0]
+        else:
+            ytr, yva = tr[task], va[task]
+        model = clone(pipeline)
+        if fit_model is None:
+            model.fit(tr[FEATURES], ytr)
+        else:
+            fit_model(model, tr[FEATURES], ytr)
+        result = metrics(yva, model.predict(va[FEATURES]), task)
+        scores.append(result["f1_macro"] if task == "category" else result["rmse"])
+    return scores
+
+
+def evaluate_candidates(data, algorithm, candidates, task, fit_model):
+    """So sánh cấu hình bằng CV Train, rồi đánh giá cấu hình chọn trên Validation."""
+    import time
+    train, validation = data["train"], data["validation"]
+    selected, folds = cv_folds(train)
+    records = []
+    best = None
+    for name, pipeline in candidates:
+        started = time.perf_counter()
+        scores = cross_validate_pipeline(pipeline, task, selected, folds, fit_model)
+        mean = float(np.mean(scores))
+        records.append({"algorithm": algorithm, "task": task, "configuration": name,
+                        "scores": scores, "mean": mean, "std": float(np.std(scores)),
+                        "seconds": time.perf_counter() - started})
+        if best is None or (mean > best[0] if task == "category" else mean < best[0]):
+            best = (mean, name, pipeline, scores)
+        print(algorithm, task, name, "CV:", round(mean, 4), flush=True)
+    ytrain = FareThresholds().fit(train).transform(train)[0] if task == "category" else train[task]
+    yval = FareThresholds().fit(train).transform(validation)[0] if task == "category" else validation[task]
+    evaluated = []
+    for name, pipeline in [candidates[0], (best[1], best[2])]:
+        start = time.perf_counter()
+        fit_model(pipeline, train[FEATURES], ytrain)
+        fit_seconds = time.perf_counter() - start
+        start = time.perf_counter()
+        prediction = pipeline.predict(validation[FEATURES])
+        predict_seconds = time.perf_counter() - start
+        indices = np.random.RandomState(SEED).choice(len(train), min(2000, len(train)), replace=False)
+        train_sample = train.iloc[indices]
+        y_sample = np.asarray(ytrain)[indices]
+        evaluated.append((pipeline, metrics(y_sample, pipeline.predict(train_sample[FEATURES]), task),
+                          metrics(yval, prediction, task), fit_seconds, predict_seconds))
+    pipeline, train_metrics, val_metrics, fit_seconds, predict_seconds = evaluated[-1]
+    return {"algorithm": algorithm, "task": task, "model": pipeline, "config": best[1],
+            "train_metrics": train_metrics, "validation_metrics": val_metrics,
+            "default_metrics": evaluated[0][2], "fit_seconds": fit_seconds,
+            "predict_seconds": predict_seconds, "cv_scores": best[3], "search": records}
