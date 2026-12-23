@@ -1,0 +1,17 @@
+{
+  "sha256": "c27377aa4451d4427794523f3292dd2c2dc312f29c6d880aef4df1dcf1aaf7a3",
+  "sample_size": 30000,
+  "seed": 42,
+  "features": [
+    "airline",
+    "source_city",
+    "destination_city",
+    "departure_time",
+    "stops",
+    "class",
+    "days_left"
+  ],
+  "cleaning_version": "finite-positive-price-duration-nonnegative-days-distinct-cities-v2",
+  "confirmation_size": 4500,
+  "confirmation_seed": 42
+}
