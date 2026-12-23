@@ -110,6 +110,8 @@ def prepare_data():
         raise ValueError("Thiếu split hoặc cấu hình tương ứng; không tự tạo lại tập đánh giá.")
     if split_path.exists() and config_path.exists():
         stored = json.loads(config_path.read_text(encoding="utf-8"))
+        # Chấp nhận cấu hình cũ đã kiểm chứng cùng dữ liệu; thay hash mã nguồn
+        # bằng phiên bản quy tắc để thay đổi comment không làm mất split.
         if "cleaning_sha256" in stored and "cleaning_version" not in stored:
             if len(frame) != len(pd.read_csv(DATA)):
                 raise ValueError("Quy tắc làm sạch đã đổi số dòng; cần kiểm tra split cũ.")
@@ -207,6 +209,7 @@ def evaluate_candidates(data, algorithm, candidates, task, fit_model):
         print(algorithm, task, name, "CV:", round(mean, 4), flush=True)
     ytrain = FareThresholds().fit(train).transform(train)[0] if task == "category" else train[task]
     yval = FareThresholds().fit(train).transform(validation)[0] if task == "category" else validation[task]
+    # Đánh giá cấu hình mặc định và cấu hình được chọn trên cùng Validation.
     evaluated = []
     for name, pipeline in [candidates[0], (best[1], best[2])]:
         start = time.perf_counter()
@@ -225,3 +228,63 @@ def evaluate_candidates(data, algorithm, candidates, task, fit_model):
             "train_metrics": train_metrics, "validation_metrics": val_metrics,
             "default_metrics": evaluated[0][2], "fit_seconds": fit_seconds,
             "predict_seconds": predict_seconds, "cv_scores": best[3], "search": records}
+
+
+def main():
+    configure_console()
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    raw = pd.read_csv(DATA)
+    clean = load_data()
+    print("Kích thước gốc/sau làm sạch:", raw.shape, clean.shape)
+    print("Thiếu:", raw.isna().sum().to_dict())
+    print("Trùng toàn bộ / bỏ chỉ mục:", raw.duplicated().sum(),
+          raw.drop(columns=["Unnamed: 0"], errors="ignore").duplicated().sum())
+    print("Trùng sau bỏ chỉ mục và mã chuyến:", raw.drop(columns=["Unnamed: 0", "flight"], errors="ignore").duplicated().sum())
+    print("Trùng bảy đặc trưng:", clean.duplicated(FEATURES).sum())
+    ambiguous = clean.groupby(FEATURES, observed=True)[["price", "duration"]].nunique().gt(1).any(axis=1).sum()
+    print("Nhóm đầu vào có giá hoặc thời lượng khác nhau:", ambiguous)
+    print("Thống kê:", clean[["price", "duration", "days_left"]].describe().to_string())
+    data = prepare_data()
+    print("Chia tập:", {k: len(v) for k, v in data.items()})
+    threshold = FareThresholds().fit(data["train"])
+    print("Nhãn Train:", pd.Series(threshold.transform(data["train"])[0]).value_counts().to_dict())
+    print("Số cột sau mã hóa:", make_preprocessor().fit_transform(data["train"][FEATURES]).shape[1])
+    figures = RESULTS / "figures"
+    figures.mkdir(parents=True, exist_ok=True)
+    dev = pd.concat([data["train"], data["validation"]])
+    iqr_records = []
+    for label, subset in [("development", dev)] + list(dev.groupby("class", observed=True)):
+        for column in ("price", "duration", "days_left"):
+            q1, median, q3 = subset[column].quantile([.25, .5, .75])
+            iqr = q3 - q1
+            low, high = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+            count = int(((subset[column] < low) | (subset[column] > high)).sum())
+            iqr_records.append({"group": label, "column": column, "q1": q1, "median": median,
+                                "q3": q3, "iqr": iqr, "lower": low, "upper": high,
+                                "count": count, "fraction": count / len(subset)})
+    pd.DataFrame(iqr_records).to_csv(RESULTS / "data_quality.csv", index=False)
+    print("IQR dùng để mô tả, không loại ngoại lệ hợp lệ:", flush=True)
+    print(pd.DataFrame(iqr_records).to_string(index=False), flush=True)
+    fig, ax = plt.subplots(2, 2, figsize=(12, 8))
+    ax[0, 0].hist(dev.price, bins=50); ax[0, 0].set(title="Phân phối giá", xlabel="Giá (INR)", ylabel="Số chuyến")
+    ax[0, 1].hist(dev.duration, bins=50); ax[0, 1].set(title="Phân phối thời lượng", xlabel="Giờ", ylabel="Số chuyến")
+    dev.groupby("airline").price.median().plot.bar(ax=ax[1, 0], title="Giá trung vị theo hãng")
+    dev.groupby("stops").duration.median().plot.bar(ax=ax[1, 1], title="Thời lượng trung vị theo điểm dừng")
+    ax[1, 0].set_ylabel("Giá (INR)"); ax[1, 1].set_ylabel("Giờ")
+    fig.tight_layout(); fig.savefig(figures / "eda.png", dpi=200); plt.close(fig)
+    fig, ax = plt.subplots(2, 2, figsize=(12, 8))
+    dev.groupby("class", observed=True).price.median().plot.bar(ax=ax[0, 0])
+    ax[0, 0].set(title="Giá trung vị theo hạng", xlabel="Hạng vé", ylabel="INR")
+    dev.groupby("days_left", observed=True).price.median().plot(ax=ax[0, 1])
+    ax[0, 1].set(title="Giá trung vị theo ngày đặt trước", xlabel="Ngày", ylabel="INR")
+    pd.Series(threshold.transform(dev)[0]).value_counts().plot.bar(ax=ax[1, 0])
+    ax[1, 0].set(title="Phân phối mức giá", xlabel="Mức giá", ylabel="Số chuyến")
+    ax[1, 1].scatter(dev.duration.iloc[::10], dev.price.iloc[::10], s=3, alpha=.2)
+    ax[1, 1].set(title="Giá và thời lượng", xlabel="Thời lượng (giờ)", ylabel="Giá (INR)")
+    fig.tight_layout(); fig.savefig(figures / "eda_groups.png", dpi=200); plt.close(fig)
+
+
+if __name__ == "__main__":
+    main()
