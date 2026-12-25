@@ -1,5 +1,5 @@
-"""KNN Scikit-learn cơ bản cho bài toán hồi quy giá và thời lượng."""
-from sklearn.neighbors import KNeighborsRegressor
+"""KNN Scikit-learn cho hai bài toán hồi quy và một bài toán phân loại."""
+from sklearn.neighbors import KNeighborsRegressor, KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from preprocessing import make_preprocessor, evaluate_candidates, prepare_data, configure_console
 
@@ -10,11 +10,12 @@ def fit_model(pipeline, X, y):
 
 
 def train_knn(data):
-    """Huấn luyện KNN hồi quy mặc định trên các fold Train."""
+    """Huấn luyện KNN mặc định cho ba nhiệm vụ trên cùng các fold Train."""
     results = []
-    for task in ("price", "duration"):
+    for task in ("price", "duration", "category"):
+        estimator = KNeighborsClassifier if task == "category" else KNeighborsRegressor
         candidates = [("default", Pipeline([("preprocess", make_preprocessor(True)),
-                                            ("model", KNeighborsRegressor())]))]
+                                            ("model", estimator())]))]
         results.append(evaluate_candidates(data, "KNN", candidates, task, fit_model))
     return results
 
