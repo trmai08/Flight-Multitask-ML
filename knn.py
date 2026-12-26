@@ -10,12 +10,16 @@ def fit_model(pipeline, X, y):
 
 
 def train_knn(data):
-    """Huấn luyện KNN mặc định cho ba nhiệm vụ trên cùng các fold Train."""
+    """Thử nghiệm các giá trị K trên cùng các fold Train."""
     results = []
     for task in ("price", "duration", "category"):
         estimator = KNeighborsClassifier if task == "category" else KNeighborsRegressor
-        candidates = [("default", Pipeline([("preprocess", make_preprocessor(True)),
-                                            ("model", estimator())]))]
+        configs = [("default", {}), ("k3_uniform", {"n_neighbors": 3}),
+                   ("k7_uniform", {"n_neighbors": 7}), ("k11_uniform", {"n_neighbors": 11}),
+                   ("k21_uniform", {"n_neighbors": 21}), ("k31_uniform", {"n_neighbors": 31})]
+        candidates = [(name, Pipeline([("preprocess", make_preprocessor(True)),
+                                        ("model", estimator(**params))]))
+                      for name, params in configs]
         results.append(evaluate_candidates(data, "KNN", candidates, task, fit_model))
     return results
 
