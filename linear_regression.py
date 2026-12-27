@@ -1,4 +1,10 @@
-"""Hồi quy tuyến tính Scikit-learn cho giá và thời lượng."""
+"""Hồi quy tuyến tính Scikit-learn cho giá và thời lượng.
+
+Dự đoán y = b + Xw, trong đó b là intercept và w là các hệ số.
+Ước lượng bình phương tối thiểu tìm hệ số làm nhỏ tổng bình phương sai số.
+One-hot đầy đủ cùng intercept gây phụ thuộc tuyến tính giữa một số cột;
+hệ số riêng có thể không duy nhất dù dự đoán vẫn xác định.
+"""
 from sklearn.linear_model import LinearRegression
 from sklearn.pipeline import Pipeline
 from preprocessing import make_preprocessor, evaluate_candidates, prepare_data, configure_console
