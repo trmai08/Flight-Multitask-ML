@@ -10,16 +10,19 @@ def fit_model(pipeline, X, y):
 
 
 def train_knn(data):
-    """Thử nghiệm các giá trị K trên cùng các fold Train."""
+    """Thử K, khoảng cách và trọng số trên cùng các fold Train."""
     results = []
     for task in ("price", "duration", "category"):
         estimator = KNeighborsClassifier if task == "category" else KNeighborsRegressor
-        configs = [("default", {}), ("k3_uniform", {"n_neighbors": 3}),
-                   ("k7_uniform", {"n_neighbors": 7}), ("k11_uniform", {"n_neighbors": 11}),
-                   ("k21_uniform", {"n_neighbors": 21}), ("k31_uniform", {"n_neighbors": 31})]
-        candidates = [(name, Pipeline([("preprocess", make_preprocessor(True)),
+        configs = [("default", {}, True), ("k3_uniform", {"n_neighbors": 3}, True),
+                   ("k7_uniform", {"n_neighbors": 7}, True), ("k11_uniform", {"n_neighbors": 11}, True),
+                   ("k21_uniform", {"n_neighbors": 21}, True), ("k31_uniform", {"n_neighbors": 31}, True),
+                   ("k11_distance", {"n_neighbors": 11, "weights": "distance"}, True),
+                   ("k11_manhattan", {"n_neighbors": 11, "p": 1}, True),
+                   ("k11_unscaled", {"n_neighbors": 11}, False)]
+        candidates = [(name, Pipeline([("preprocess", make_preprocessor(scale)),
                                         ("model", estimator(**params))]))
-                      for name, params in configs]
+                      for name, params, scale in configs]
         results.append(evaluate_candidates(data, "KNN", candidates, task, fit_model))
     return results
 
