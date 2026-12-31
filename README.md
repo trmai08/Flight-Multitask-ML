@@ -58,3 +58,34 @@ GroupKFold cho các cấu hình được chọn có RMSE giá 5.455,43 ± 219,88
 Sai số thời lượng trên Test: bay thẳng 529 mẫu có MAE 4,42 phút; một điểm dừng 3.776 mẫu có MAE 244,48 phút; từ hai điểm dừng 195 mẫu có MAE 263,72 phút. Việc thiếu sân bay trung gian, thời gian chờ và lịch trình chi tiết có thể góp phần làm tăng sai số. Phân tích theo điểm dừng lưu tại results/duration_by_stops.csv.
 
 Đối chứng bổ sung trên dữ liệu phát triển với cùng cây depth 8, min_samples_leaf 5: bảy đặc trưng gốc đạt RMSE CV 5,141 giờ và Validation 5,142 giờ; thêm tương tác tuyến và tuyến–điểm dừng đạt tương ứng 5,167 và 5,161 giờ. Các tương tác này không được đưa vào model triển khai. Đây là phân tích thăm dò sau khi tập xác nhận đã được đánh giá; không dùng tập đó để lựa chọn lại cấu hình. Chi tiết nằm trong results/duration_features.csv.
+
+## Cấu trúc và thực thi
+
+- preprocessing.py: kiểm tra, chia dữ liệu, ngưỡng giá, mã hóa, metric và CV.
+- linear_regression.py, knn.py, decision_tree.py: cấu hình và huấn luyện từng thuật toán.
+- model_comparison.py: điều phối thí nghiệm, chọn mô hình, đánh giá và lưu kết quả.
+- app.py: giao diện bốn tab, nạp model và dự đoán; không huấn luyện khi khởi động.
+- data/: dữ liệu gốc; models/: ba Pipeline và metadata; results/: split, bảng số liệu, dự đoán và hình.
+
+Python 3.11.9 và các phiên bản trong requirements.txt đã được kiểm tra trong môi trường chính:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe preprocessing.py
+.\.venv\Scripts\python.exe linear_regression.py
+.\.venv\Scripts\python.exe knn.py
+.\.venv\Scripts\python.exe decision_tree.py
+.\.venv\Scripts\python.exe model_comparison.py
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Chỉ cần chạy model_comparison.py rồi Streamlit để thực hiện quy trình chung. Các file thuật toán có thể chạy riêng mà không ghi đè model chính thức. results/split_indices.csv lưu row_id và partition; split_config.json lưu hash dữ liệu, seed và phiên bản quy tắc làm sạch.
+
+## Demo, giới hạn và hướng phát triển
+
+results/test_predictions.csv có cột partition và demo_case, gồm 13 row_id Test đại diện cho hạng vé, điểm dừng, các mức giá, thời lượng ngắn/dài, sai số lớn, phân loại sai và hai cách phân loại bất đồng. Ví dụ row_id 284982 là trường hợp hai cách phân loại bất đồng; nhãn thực không được đưa vào model. Các hình nằm trong results/figures/.
+
+KNN có thể hòa khoảng cách tại ranh giới K, dẫn đến kết quả phụ thuộc thứ tự hoặc phiên bản thư viện. Trên môi trường chính, mô hình hỗ trợ nhãn chuỗi; không cam kết artifact Scikit-learn tương thích giữa các phiên bản. Xác suất phân loại chưa hiệu chỉnh. Tập Test lịch sử đã từng được xem; tập xác nhận mới không thể chứng minh độc lập với mọi nghiên cứu trước đây. Sai số thời lượng chuyến quá cảnh còn lớn. Chưa kiểm thử môi trường sạch hay nghiệm thu trình duyệt trên nhiều kích thước màn hình.
+
+Hướng tiếp theo là thu thập lịch trình và điểm trung gian, đánh giá theo thời gian, kiểm tra calibration, và đánh giá các tương tác đặc trưng trên một quy trình phát triển với tập xác nhận mới. Tham khảo thêm [Scikit-learn User Guide](https://scikit-learn.org/stable/user_guide.html).
