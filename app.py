@@ -8,7 +8,7 @@ import streamlit as st
 
 ROOT = Path(__file__).resolve().parent
 FEATURES = ["airline", "source_city", "destination_city", "departure_time", "stops", "class", "days_left"]
-VI = {"zero": "Bay thẳng", "one": "Một điểm dừng", "two_or_more": "Hai điểm dừng trở lên",
+VI = {"zero": "Bay thẳng", "one": "1 điểm quá cảnh", "two_or_more": "Từ 2 điểm quá cảnh",
       "Economy": "Phổ thông", "Business": "Thương gia",
       "Cheap": "Rẻ", "Medium": "Trung bình", "Expensive": "Đắt",
       "Early_Morning": "Sáng sớm", "Morning": "Buổi sáng", "Afternoon": "Buổi chiều",
@@ -78,7 +78,9 @@ def main():
     st.markdown("""<style>
     .block-container {max-width: 1200px; padding-top: 2rem;}
     div[data-testid="stMetric"] {background:#f1f6fc; border:1px solid #dbe8f6;
-    border-radius:14px; padding:18px;}
+    border-radius:14px; padding:18px; color:#142c47;}
+    div[data-testid="stMetric"] label, div[data-testid="stMetric"] p {color:#284769; white-space:normal;}
+    div[data-testid="stMetricValue"] {font-size:clamp(1.35rem,2.3vw,2rem); color:#142c47;}
     </style>""", unsafe_allow_html=True)
     st.title("FLIGHT INTELLIGENCE")
     st.caption("Dự đoán giá vé, thời lượng và mức giá từ dữ liệu lịch sử")
@@ -100,7 +102,7 @@ def main():
             st.error("Thiếu thống kê hỗ trợ chi tiết. Hãy huấn luyện lại mô hình.")
             return
         st.subheader("Thông tin chuyến bay")
-        st.caption("Các lựa chọn được lọc theo dữ liệu Train; mỗi lần nhấn nút trả về cả ba kết quả.")
+        st.caption("Số điểm quá cảnh tùy thuộc vào tuyến bay, hãng và hạng vé trong dữ liệu huấn luyện.")
         a, b = st.columns(2)
         with a:
             source = st.selectbox("Thành phố đi", supported_options(records, "source_city", {}))
@@ -110,7 +112,9 @@ def main():
             base = {"source_city": source, "destination_city": destination, "airline": airline}
             cabin = st.selectbox("Hạng vé", supported_options(records, "class", base), format_func=lambda x: VI.get(x, x))
             base["class"] = cabin
-            stops = st.selectbox("Điểm dừng", supported_options(records, "stops", base), format_func=lambda x: VI.get(x, x))
+            stops = st.selectbox("Số điểm quá cảnh", supported_options(records, "stops", base),
+                                 format_func=lambda x: VI.get(x, x),
+                                 help="Chỉ hiển thị các lựa chọn có trong dữ liệu huấn luyện với tuyến, hãng và hạng vé đã chọn.")
             base["stops"] = stops
             departure = st.selectbox("Khung giờ khởi hành", supported_options(records, "departure_time", base), format_func=lambda x: VI.get(x, x))
         days = st.slider("Số ngày đặt trước", metadata["days_left"][0], metadata["days_left"][1], min(20, metadata["days_left"][1]))
@@ -137,8 +141,10 @@ def main():
             a, b, c = st.columns(3)
             a.metric("Giá vé dự kiến", f"{result['price']:,.0f} INR", help="Ước tính từ dữ liệu lịch sử")
             minutes = round(result["duration"] * 60)
-            b.metric("Thời lượng hành trình", f"{minutes // 60} giờ {minutes % 60} phút", help="Có thể bao gồm thời gian quá cảnh")
+            b.metric("Tổng thời lượng hành trình dự kiến", f"{minutes // 60} giờ {minutes % 60} phút", help="Có thể bao gồm thời gian quá cảnh")
             c.metric("Mức giá tương đối", VI[result["category"]])
+            if stops != "zero":
+                st.info("Tổng thời lượng có thể bao gồm thời gian chờ nối chuyến. Dự đoán có thể sai lệch nhiều hơn vì thiếu lịch trình quá cảnh chi tiết.")
             st.caption(f"{source} → {destination} · {VI.get(cabin, cabin)} · {airline.replace('_', ' ')}")
             low, high = result["thresholds"]
             st.write(f"Giá tham chiếu: Rẻ dưới {low:,.0f} INR · Trung bình {low:,.0f}–{high:,.0f} INR · Đắt trên {high:,.0f} INR.")
